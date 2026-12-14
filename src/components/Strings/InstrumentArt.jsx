@@ -1,74 +1,159 @@
-import { BRIDGE, FRETS, NECK, NUT, fretX } from './geometry'
+import { Bridge, Knobs, Pickup, Toggle } from './Hardware'
+import Headstock from './Headstock'
+import { boardHalf, bodyTransform, fretX } from './models'
 
-// Flat, inked silhouettes. Only the lower half of each body is in frame,
-// like looking down at the guitar on your lap.
-const BODIES = {
-  lespaul:
-    'M760 96 C752 40 840 6 950 16 C1060 26 1120 -8 1230 8 L1230 352 C1120 368 1070 336 960 344 C850 352 742 330 736 266 Z',
-  pacifica:
-    'M800 96 C776 34 836 12 866 62 C916 24 1030 22 1230 40 L1230 322 C1030 340 916 336 866 300 C836 348 776 326 800 266 Z',
-  bass:
-    'M712 96 C640 46 682 -6 772 34 C880 18 1020 26 1230 46 L1230 316 C1020 336 900 348 810 322 C744 352 690 322 724 266 Z',
-  slab:
-    'M790 96 C770 52 810 26 850 44 C930 18 1040 30 1230 36 L1230 326 C1040 334 930 344 850 318 C810 336 770 310 790 266 Z',
+const INK = '#0b0a09'
+const DOTS = [3, 5, 7, 9, 15, 17, 19, 21]
+
+function Finish({ id, m }) {
+  if (m.finish === 'custom')
+    return (
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#2a2a2a" />
+        <stop offset=".45" stopColor="#0e0e0e" />
+        <stop offset="1" stopColor="#060606" />
+      </linearGradient>
+    )
+  if (m.finish === 'flame')
+    return (
+      <radialGradient id={id} cx=".55" cy=".5" r=".6">
+        <stop offset="0" stopColor="#8a4a26" />
+        <stop offset=".6" stopColor="#5a2c17" />
+        <stop offset="1" stopColor="#1c0d07" />
+      </radialGradient>
+    )
+  if (m.finish === 'pelham')
+    return (
+      <linearGradient id={id} x1="0" y1="0" x2=".3" y2="1">
+        <stop offset="0" stopColor="#8db9d2" />
+        <stop offset=".35" stopColor="#5a90b1" />
+        <stop offset="1" stopColor="#3b6a8a" />
+      </linearGradient>
+    )
+  return (
+    <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stopColor="#f7f5ee" />
+      <stop offset="1" stopColor="#d8d3c5" />
+    </linearGradient>
+  )
 }
 
-const INLAYS = [3, 5, 7, 9, 15, 17, 19]
-
-export default function InstrumentArt({ gear, strings }) {
-  const isBass = gear.body === 'bass'
-  const pickups = isBass ? [940, 1046] : [928, 1044]
-  const mid = (NECK.top + NECK.bottom) / 2
+function Body({ id, m }) {
+  const t = bodyTransform(m)
   return (
-    <g className="art">
-      {/* body; the Les Paul Custom gets its cream binding */}
-      {gear.body === 'lespaul' ? (
+    <g>
+      <clipPath id={`${id}-clip`}>
+        <path d={m.body} transform={t} />
+      </clipPath>
+      {m.binding && (
         <>
-          <path d={BODIES.lespaul} fill="none" stroke="#0b0a09" strokeWidth="20" strokeLinejoin="round" />
-          <path d={BODIES.lespaul} fill="none" stroke="#efe6c8" strokeWidth="11" strokeLinejoin="round" />
-          <path d={BODIES.lespaul} fill={gear.finish} />
+          <path d={m.body} transform={t} fill="none" stroke={INK} strokeWidth={0.46} strokeLinejoin="round" />
+          <path d={m.body} transform={t} fill="none" stroke="#e9dfc0" strokeWidth={0.3} strokeLinejoin="round" />
         </>
-      ) : (
-        <path d={BODIES[gear.body]} fill={gear.finish} className="ink" />
       )}
-      {gear.body === 'pacifica' && (
-        <g opacity=".22" stroke="#e8b48a" strokeWidth="3" fill="none">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <path key={i} d={`M${880 + i * 50} 30 C ${910 + i * 50} 140, ${860 + i * 50} 220, ${900 + i * 50} 330`} />
-          ))}
+      <path d={m.body} transform={t} fill={`url(#${id}-fin)`} stroke={m.binding ? 'none' : INK} strokeWidth={0.07} />
+      <g clipPath={`url(#${id}-clip)`}>
+        {m.finish === 'flame' &&
+          Array.from({ length: 34 }, (_, k) => {
+            const x = m.bodyX - 2 + k * 0.52
+            return (
+              <path
+                key={k}
+                d={`M${x} -7 C${x + 0.5} -3, ${x - 0.45} 2, ${x + 0.25} 7`}
+                stroke={k % 3 ? '#f0b072' : '#2a120a'}
+                strokeOpacity={k % 3 ? 0.16 : 0.22}
+                strokeWidth={0.22 + (k % 4) * 0.05}
+                fill="none"
+              />
+            )
+          })}
+        {/* gloss: a soft window reflection along the upper edge */}
+        <path
+          d={`M${m.bodyX - 2} -6.2 C${m.bodyX + 4} -5.2 ${m.bodyX + 11} -5.6 ${m.bodyX + 19} -4.4 L${m.bodyX + 19} -3.4 C${m.bodyX + 11} -4.6 ${m.bodyX + 4} -4.2 ${m.bodyX - 2} -5.2 Z`}
+          fill="#fff"
+          opacity={m.finish === 'white' ? 0.5 : 0.12}
+        />
+      </g>
+    </g>
+  )
+}
+
+function Neck({ m }) {
+  const { board } = m
+  const top = (x) => -boardHalf(m, x)
+  const end = m.fbEnd
+  const mid = (n) => (fretX(m, n - 1) + fretX(m, n)) / 2
+  return (
+    <g>
+      <path
+        d={`M0 ${top(0)} L${end} ${top(end)} L${end} ${-top(end)} L0 ${-top(0)} Z`}
+        fill={board.color}
+        stroke={INK}
+        strokeWidth={0.06}
+      />
+      {board.binding && (
+        <g stroke="#e9dfc0" strokeWidth={0.07}>
+          <line x1={0} y1={top(0) + 0.04} x2={end} y2={top(end) + 0.04} />
+          <line x1={0} y1={-top(0) - 0.04} x2={end} y2={-top(end) - 0.04} />
         </g>
       )}
+      {Array.from({ length: m.frets }, (_, k) => {
+        const x = fretX(m, k + 1)
+        return <line key={k} x1={x} x2={x} y1={top(x) + 0.03} y2={-top(x) - 0.03} stroke="#cfcabd" strokeWidth={0.07} />
+      })}
+      {board.inlay === 'block'
+        ? [3, 5, 7, 9, 12, 15, 17, 19, 21].map((n) => {
+            const a = fretX(m, n - 1)
+            const b = fretX(m, n)
+            const w = (b - a) * 0.5
+            const h = boardHalf(m, mid(n)) * 1.5
+            return <rect key={n} x={mid(n) - w / 2} y={-h / 2} width={w} height={h} fill="#ece6d8" opacity=".92" />
+          })
+        : DOTS.map((n) => <circle key={n} cx={mid(n)} cy={0} r={0.15} fill="#ece6d8" />).concat(
+            [-1, 1].map((s) => <circle key={`12${s}`} cx={mid(12)} cy={s * boardHalf(m, mid(12)) * 0.5} r={0.15} fill="#ece6d8" />),
+          )}
+      {/* nut */}
+      <rect x={-0.2} y={top(0) - 0.02} width={0.2} height={-top(0) * 2 + 0.04} fill="#efe8d4" stroke={INK} strokeWidth={0.03} />
+    </g>
+  )
+}
 
-      {/* headstock */}
-      <path
-        d={`M${NUT} ${NECK.top + 6} L40 ${NECK.top - 18} C18 ${NECK.top - 18} 8 ${mid} 18 ${NECK.bottom + 18} L${NUT} ${NECK.bottom - 6} Z`}
-        fill={gear.body === 'bass' ? '#e9e4d4' : '#161616'}
-        className="ink"
-      />
-      {strings.map((_, i) => (
-        <circle key={i} cx={34 + i * 12} cy={i % 2 ? NECK.top - 4 : NECK.bottom + 4} r="7" fill={gear.hardware} className="ink thin" />
-      ))}
+function Pickguard({ m }) {
+  const g = m.pickguard
+  if (!g) return null
+  return (
+    <g>
+      <path d={g.path} fill={g.color} stroke={g.edge} strokeWidth={0.07} />
+      {g.tort && <path d={g.path} fill="url(#tort)" opacity=".8" />}
+      <path d={g.path} fill="none" stroke={INK} strokeWidth={0.035} />
+    </g>
+  )
+}
 
-      {/* neck + frets */}
-      <rect x={NUT} y={NECK.top} width={fretX(FRETS) - NUT + 6} height={NECK.bottom - NECK.top} fill="#2a1c16" className="ink" />
-      <rect x={NUT - 6} y={NECK.top} width="8" height={NECK.bottom - NECK.top} fill="#efe6c8" />
-      {Array.from({ length: FRETS }, (_, i) => (
-        <line key={i} x1={fretX(i + 1)} x2={fretX(i + 1)} y1={NECK.top + 2} y2={NECK.bottom - 2} stroke="#bdb6a4" strokeWidth="3" />
+export default function InstrumentArt({ id, m }) {
+  return (
+    <g className="art">
+      <defs>
+        <Finish id={`${id}-fin`} m={m} />
+        <pattern id="tort" width="2.2" height="1.3" patternUnits="userSpaceOnUse" patternTransform="rotate(-20)">
+          <rect width="2.2" height="1.3" fill="#5e2414" />
+          <ellipse cx=".5" cy=".35" rx=".45" ry=".18" fill="#1f0a04" />
+          <ellipse cx="1.5" cy=".9" rx=".55" ry=".22" fill="#8c3d19" />
+          <ellipse cx="1.7" cy=".25" rx=".25" ry=".1" fill="#2a0e06" />
+          <ellipse cx=".7" cy="1.05" rx=".3" ry=".12" fill="#a24c20" />
+        </pattern>
+      </defs>
+      <Body id={id} m={m} />
+      <Pickguard m={m} />
+      <Headstock m={m} />
+      <Neck m={m} />
+      {m.pickups.map((p) => (
+        <Pickup key={p.x} m={m} p={p} />
       ))}
-      {INLAYS.map((n) => (
-        <circle key={n} cx={(fretX(n - 1) + fretX(n)) / 2} cy={mid} r="6" fill="#efe6c8" opacity=".85" />
-      ))}
-      <circle cx={(fretX(11) + fretX(12)) / 2} cy={mid - 30} r="6" fill="#efe6c8" opacity=".85" />
-      <circle cx={(fretX(11) + fretX(12)) / 2} cy={mid + 30} r="6" fill="#efe6c8" opacity=".85" />
-
-      {/* pickups, bridge, knobs */}
-      {pickups.map((x) => (
-        <rect key={x} x={x - 26} y={NECK.top + 8} width="52" height={NECK.bottom - NECK.top - 16} rx="6" fill={isBass ? '#151515' : gear.body === 'lespaul' ? gear.hardware : '#151515'} className="ink thin" />
-      ))}
-      <rect x={BRIDGE - 8} y={NECK.top + 10} width="22" height={NECK.bottom - NECK.top - 20} fill={gear.hardware} className="ink thin" />
-      {[0, 1, 2].map((i) => (
-        <circle key={i} cx={1150 - i * 46} cy={312 + (i % 2) * 14} r="13" fill={gear.hardware} className="ink thin" />
-      ))}
+      <Bridge m={m} b={m.bridge} />
+      {m.tailpiece && <Bridge m={m} b={m.tailpiece} />}
+      <Knobs m={m} />
+      <Toggle m={m} />
     </g>
   )
 }

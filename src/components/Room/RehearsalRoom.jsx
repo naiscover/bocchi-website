@@ -73,7 +73,7 @@ export default function RehearsalRoom() {
   useEffect(() => {
     function onKey(e) {
       if (!inView.current || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.target.closest('input, select, textarea')) return
+      if (e.target instanceof Element && e.target.closest('input, select, textarea')) return
       const k = e.key.toLowerCase()
       if (k === 'arrowleft' || k === 'arrowright') {
         e.preventDefault()

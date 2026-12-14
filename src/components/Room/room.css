@@ -135,23 +135,27 @@
   fill: none;
   stroke: #e8e2d2;
   stroke-linecap: round;
-  filter: drop-shadow(0 1.5px 0 rgb(0 0 0 / 0.85));
+  filter: drop-shadow(0 0.035px 0 rgb(0 0 0 / 0.9));
+}
+.string-end line {
+  stroke: #b9b4a6;
 }
 .finger {
   fill: var(--accent);
   stroke: #0b0a09;
-  stroke-width: 3;
+  stroke-width: 0.05;
   pointer-events: none;
 }
 .muted-mark {
   fill: var(--accent);
-  font: 700 22px var(--mono);
+  font: 700 0.5px var(--mono);
   text-anchor: middle;
 }
 .strum-zone {
+  fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
-  stroke-dasharray: 6 10;
+  stroke-width: 0.05;
+  stroke-dasharray: 0.15 0.25;
   opacity: 0.55;
   pointer-events: none;
 }

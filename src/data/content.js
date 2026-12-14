@@ -28,7 +28,7 @@ export const BIOS = {
     ],
     facts: [
       ['writes', 'the band’s music'],
-      ['budget', 'spent on gear'],
+      ['lends', 'Kita her Les Paul Junior'],
       ['lunch', 'sometimes weeds'],
     ],
   },
@@ -40,7 +40,7 @@ export const BIOS = {
     facts: [
       ['sings', 'what Bocchi writes'],
       ['aura', 'too bright to look at directly'],
-      ['learning', 'guitar, from Bocchi'],
+      ['first “guitar”', 'a six-string bass, bought by mistake'],
     ],
   },
 }

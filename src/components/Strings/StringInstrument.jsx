@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useSyncExternalStore } from 'react'
 import { mute, pluck, prerender } from '../../audio/strings'
 import InstrumentArt from './InstrumentArt'
-import { BRIDGE, NUT, STRUM_FROM, VIEW, fingerX, fretAt, fretX, stringYs } from './geometry'
+import { MODELS, fingerX, fretAt, fretX, spreadAt, stringY } from './models'
 
 // On phones, zoom in on the upper frets and the body so strings are thumb-sized.
 const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 700px)') : null
@@ -11,34 +11,40 @@ const subscribe = (fn) => {
 }
 const useNarrow = () => useSyncExternalStore(subscribe, () => !!narrowQuery?.matches, () => false)
 
-const GAUGE = { 6: [3.4, 2.8, 2.3, 1.8, 1.3, 1], 4: [5.2, 4.4, 3.6, 3] }
+// String thickness in inches, exaggerated so they read on screen.
+const GAUGE = { 6: [0.085, 0.074, 0.064, 0.052, 0.042, 0.034], 4: [0.12, 0.105, 0.09, 0.076] }
 
 /**
- * A playable neck. Click a string to fret a note where you click;
+ * A playable instrument. Click a string to fret a note where you click;
  * drag across the strings over the body to strum the held chord.
  */
 export default function StringInstrument({ ref, member, gear, chord, onNote }) {
+  const m = MODELS[gear.body]
   const svg = useRef(null)
   const paths = useRef([])
   const vib = useRef([]) // { amp, from, t }
   const drag = useRef(null)
   const raf = useRef(0)
-  const { tuning, tone } = member
-  const ys = stringYs(tuning.length)
-  const gauge = GAUGE[tuning.length]
   const narrow = useNarrow()
+  const { tuning, tone } = member
+  const gauge = GAUGE[tuning.length]
+  const bridge = m.bridge.x
+  const strumFrom = m.fbEnd + 0.2
+  const sy = (i, x) => stringY(m, i, x)
 
   useEffect(() => {
     // Render this instrument's notes ahead of the first touch.
     const id = setTimeout(() => {
       const notes = new Set()
-      tuning.forEach((m) => {
-        for (let f = 0; f <= 12; f++) notes.add(m + f)
+      tuning.forEach((n) => {
+        for (let f = 0; f <= 12; f++) notes.add(n + f)
       })
       prerender([...notes], tone)
     }, 0)
     return () => clearTimeout(id)
   }, [tuning, tone])
+
+  const rest = (i) => `M0 ${sy(i, 0)} L${bridge} ${sy(i, bridge)}`
 
   function animate() {
     let live = false
@@ -48,29 +54,28 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
       if (!v || !p) return
       const age = (now - v.t) / 1000
       const amp = v.amp * Math.exp(-age * 5)
-      if (amp < 0.15) {
-        p.setAttribute('d', line(i, NUT))
+      if (amp < 0.004) {
+        p.setAttribute('d', rest(i))
         vib.current[i] = null
         return
       }
       live = true
       const wob = amp * Math.sin(age * 95 + i)
-      const mid = (v.from + BRIDGE) / 2
-      const y = ys[i]
-      p.setAttribute('d', `M${NUT - 28} ${y} L${v.from} ${y} Q${mid} ${y + wob * 2} ${BRIDGE} ${y}`)
+      const mid = (v.from + bridge) / 2
+      p.setAttribute('d', `M0 ${sy(i, 0)} L${v.from} ${sy(i, v.from)} Q${mid} ${sy(i, mid) + wob * 2} ${bridge} ${sy(i, bridge)}`)
     })
     raf.current = live ? requestAnimationFrame(animate) : 0
   }
-
-  const line = (i) => `M${NUT - 28} ${ys[i]} L${BRIDGE} ${ys[i]}`
 
   function play(i, fret, velocity = 0.8, delay = 0) {
     if (fret < 0) return
     pluck({ id: `${member.id}-${i}`, midi: tuning[i] + fret, tone, velocity, delay })
     setTimeout(() => {
-      vib.current[i] = { amp: 4 + velocity * 7, from: fret === 0 ? NUT : fretX(fret), t: performance.now() }
+      const from = fret === 0 ? 0 : fretX(m, fret)
+      vib.current[i] = { amp: 0.07 + velocity * 0.12, from, t: performance.now() }
       if (!raf.current) raf.current = requestAnimationFrame(animate)
-      onNote?.({ string: i, fret, velocity, el: svg.current, x: fret === 0 ? STRUM_FROM + 120 : fingerX(fret), y: ys[i] })
+      const x = fret === 0 ? (strumFrom + bridge) / 2 : fingerX(m, fret)
+      onNote?.({ string: i, fret, velocity, el: svg.current, x, y: sy(i, x) })
     }, delay * 1000)
   }
 
@@ -95,27 +100,29 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     return pt.matrixTransform(svg.current.getScreenCTM().inverse())
   }
 
-  const nearest = (y) => {
+  // Nearest string at this x, if the pointer is close enough to it.
+  function nearest(x, y) {
+    const cx = Math.min(Math.max(x, 0), bridge)
     let best = -1
-    let d = 15
-    ys.forEach((sy, i) => {
-      if (Math.abs(sy - y) < d) {
-        d = Math.abs(sy - y)
+    let d = (spreadAt(m, cx) / (tuning.length - 1)) * 0.6
+    tuning.forEach((_, i) => {
+      const dy = Math.abs(sy(i, cx) - y)
+      if (dy < d) {
+        d = dy
         best = i
       }
     })
     return best
   }
 
-  // Fret where you are, or the chord's fret when over the body.
-  const fretFor = (i, x, zone) => (zone === 'body' ? (chord ? chord.frets[i] : 0) : fretAt(x))
+  const fretFor = (i, x, zone) => (zone === 'body' ? (chord ? chord.frets[i] : 0) : fretAt(m, x))
 
   function onDown(e) {
     svg.current.setPointerCapture(e.pointerId)
     const p = toSvg(e)
-    const zone = p.x >= STRUM_FROM ? 'body' : 'neck'
+    const zone = p.x >= strumFrom ? 'body' : 'neck'
     drag.current = { y: p.y, t: performance.now(), zone }
-    const i = nearest(p.y)
+    const i = nearest(p.x, p.y)
     if (i >= 0) play(i, fretFor(i, p.x, zone), 0.75)
   }
 
@@ -125,11 +132,11 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     const p = toSvg(e)
     const now = performance.now()
     const speed = Math.abs(p.y - d.y) / Math.max(1, now - d.t)
-    const velocity = Math.min(1, 0.45 + speed * 0.5)
+    const velocity = Math.min(1, 0.45 + speed * 18)
+    const cx = Math.min(Math.max(p.x, 0), bridge)
     const [lo, hi] = [Math.min(d.y, p.y), Math.max(d.y, p.y)]
-    const crossed = ys.map((y, i) => [y, i]).filter(([y]) => y > lo && y <= hi)
-    if (p.y < d.y) crossed.sort((a, b) => b[0] - a[0])
-    else crossed.sort((a, b) => a[0] - b[0])
+    const crossed = tuning.map((_, i) => [sy(i, cx), i]).filter(([y]) => y > lo && y <= hi)
+    crossed.sort((a, b) => (p.y < d.y ? b[0] - a[0] : a[0] - b[0]))
     crossed.forEach(([, i], k) => play(i, fretFor(i, p.x, d.zone), velocity, k * 0.004))
     d.y = p.y
     d.t = now
@@ -139,11 +146,15 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     drag.current = null
   }
 
+  const [vx, vy, vw, vh] = m.view
+  const viewBox = narrow ? `${m.fbEnd - 5} ${vy + 0.6} ${vx + vw - m.fbEnd + 5} ${vh - 1.2}` : m.view.join(' ')
+  const half = spreadAt(m, bridge) / 2 + 0.55
+
   return (
     <svg
       ref={svg}
       className="instrument"
-      viewBox={narrow ? '560 60 640 250' : `0 0 ${VIEW.w} ${VIEW.h}`}
+      viewBox={viewBox}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -155,31 +166,41 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
       role="img"
       aria-label={`${gear.label}. Click a string to play a note, drag across the strings over the body to strum.`}
     >
-      <InstrumentArt gear={gear} strings={tuning} />
-      <rect x={STRUM_FROM} y="70" width={BRIDGE - STRUM_FROM - 16} height="220" fill="none" className="strum-zone" />
-      {chord &&
-        chord.frets.map((f, i) =>
-          f > 0 ? <circle key={`${chord.name}-${i}`} className="finger" cx={fingerX(f)} cy={ys[i]} r="11" /> : null,
-        )}
-      {chord &&
-        chord.frets.map((f, i) =>
-          f < 0 ? (
-            <text key={`x${i}`} className="muted-mark" x={NUT - 44} y={ys[i] + 5}>
-              ×
-            </text>
-          ) : null,
-        )}
-      {ys.map((y, i) => (
+      <InstrumentArt id={gear.id} m={m} />
+      <rect x={strumFrom} y={-half} width={bridge - strumFrom - 0.3} height={half * 2} rx={0.2} className="strum-zone" />
+      {/* string ends: nut to tuner post, bridge to tailpiece */}
+      {tuning.map((_, i) => {
+        const post = m.head.posts(i)
+        return (
+          <g key={i} className="string-end" strokeWidth={gauge[i] * 0.8}>
+            <line x1={0} y1={sy(i, 0)} x2={post.x} y2={post.y} />
+            {m.tail > bridge && <line x1={bridge} y1={sy(i, bridge)} x2={m.tail} y2={sy(i, bridge) * 0.98} />}
+          </g>
+        )
+      })}
+      {tuning.map((_, i) => (
         <path
           key={i}
           ref={(el) => {
             paths.current[i] = el
           }}
-          d={line(i)}
+          d={rest(i)}
           className="string"
           strokeWidth={gauge[i]}
         />
       ))}
+      {chord &&
+        chord.frets.map((f, i) =>
+          f > 0 ? <circle key={`${chord.name}-${i}`} className="finger" cx={fingerX(m, f)} cy={sy(i, fingerX(m, f))} r={0.2} /> : null,
+        )}
+      {chord &&
+        chord.frets.map((f, i) =>
+          f < 0 ? (
+            <text key={`x${i}`} className="muted-mark" x={-0.55} y={sy(i, 0) + 0.14}>
+              ×
+            </text>
+          ) : null,
+        )}
     </svg>
   )
 }

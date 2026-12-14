@@ -26,8 +26,10 @@ export default function Notes() {
         <article className="note reveal">
           <h3>gear sources</h3>
           <p>
-            Hitori’s Les Paul Custom and Yamaha PACIFICA611 are the guitars Yamaha and fan guides name for her. The
-            other members’ instruments are drawn generically here rather than guess at exact models.
+            Hitori’s Les Paul Custom and Yamaha PACIFICA611 come from Yamaha’s collaboration pages. Kita’s
+            Pelham Blue Les Paul Junior DC and Ryo’s white Precision Bass are how Japanese gear guides identify
+            them from the anime. Each one is drawn here at real proportions, in inches, with the neck widened a
+            little so single strings stay clickable. Nijika’s kit is drawn generically.
           </p>
         </article>
       </div>
