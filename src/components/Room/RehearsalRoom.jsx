@@ -3,7 +3,7 @@ import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { MEMBERS } from '../../data/band'
 import { audio } from '../../audio/engine'
-import DrumKit, { PADS } from '../Drums/DrumKit'
+import { PADS } from '../Drums/pads'
 import Gag from './Gag'
 import Groove from './Groove'
 import Controls from './Controls'
@@ -12,6 +12,7 @@ import './room.css'
 
 // three.js is heavy: load the 3D instruments after the page is up.
 const StringInstrument = lazy(() => import('../Strings/StringInstrument'))
+const DrumKit = lazy(() => import('../Drums/DrumKit3D'))
 
 export default function RehearsalRoom() {
   const [active, setActive] = useState(0)
@@ -28,30 +29,6 @@ export default function RehearsalRoom() {
   const gag = useRef(null)
   const inView = useRef(false)
 
-  // Gentle 3D tilt of the table toward the pointer.
-  useGSAP(
-    () => {
-      const rx = gsap.quickTo(stage.current, 'rotationX', { duration: 0.8, ease: 'power3' })
-      const ry = gsap.quickTo(stage.current, 'rotationY', { duration: 0.8, ease: 'power3' })
-      const move = (e) => {
-        if (!tilted.current) return // string instruments tilt their own 3D camera
-        const b = root.current.getBoundingClientRect()
-        ry(((e.clientX - b.left) / b.width - 0.5) * 6)
-        rx(18 - ((e.clientY - b.top) / b.height - 0.5) * 6)
-      }
-      gsap.set(stage.current, { rotationX: tilted.current ? 18 : 0, transformPerspective: 1400 })
-      root.current.addEventListener('pointermove', move)
-      return () => root.current?.removeEventListener('pointermove', move)
-    },
-    { scope: root },
-  )
-
-  // Only the flat drum kit leans the table; the 3D instruments sit level.
-  const tilted = useRef(member.kind === 'drums')
-  useEffect(() => {
-    tilted.current = member.kind === 'drums'
-    gsap.to(stage.current, { rotationX: tilted.current ? 18 : 0, rotationY: 0, duration: 0.6, ease: 'power3' })
-  }, [member.kind])
 
   // Each instrument is set down on the table when you switch.
   useGSAP(
@@ -75,7 +52,7 @@ export default function RehearsalRoom() {
 
   function onNote(n) {
     gag.current?.note(n.velocity)
-    const kind = member.kind === 'drums' ? PADS.find((p) => p.x === n.x && p.y === n.y)?.id : member.id
+    const kind = member.kind === 'drums' ? n.pad : member.id
     popSfx(layer.current, { ...n, kind, color: member.color })
   }
 
@@ -149,13 +126,13 @@ export default function RehearsalRoom() {
 
       <div className="room-table" role="tabpanel" aria-label={`${member.name}, ${member.role}`}>
         <div className="stage" ref={stage}>
-          {member.kind === 'drums' ? (
-            <DrumKit ref={inst} onNote={onNote} />
-          ) : (
-            <Suspense fallback={<div className="instrument instrument-loading" />}>
+          <Suspense fallback={<div className="instrument instrument-loading" />}>
+            {member.kind === 'drums' ? (
+              <DrumKit key={member.id} ref={inst} member={member} onNote={onNote} />
+            ) : (
               <StringInstrument key={member.id} ref={inst} member={member} gear={gear} chord={chord} onNote={onNote} />
-            </Suspense>
-          )}
+            )}
+          </Suspense>
         </div>
         <div className="sfx-layer" ref={layer} aria-hidden="true" />
       </div>

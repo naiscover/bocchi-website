@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { boxCorners, createStage, cssColor, fitDistance, orbit, trackPointer } from '../three/stage'
 import { mute, pluck, prerender } from '../../audio/strings'
 import { buildInstrument } from './build3d'
 import { MODELS, fingerX, fretAt, fretX, spreadAt, stringY } from './models'
@@ -12,60 +12,7 @@ const subscribe = (fn) => {
   return () => narrowQuery?.removeEventListener('change', fn)
 }
 const useNarrow = () => useSyncExternalStore(subscribe, () => !!narrowQuery?.matches, () => false)
-const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 const ELEVATION = THREE.MathUtils.degToRad(57)
-
-function cssColor(c) {
-  const v = c.startsWith('var(') ? getComputedStyle(document.documentElement).getPropertyValue(c.slice(4, -1)).trim() : c
-  return v || '#ff6fae'
-}
-
-/** The WebGL room: renderer, lights, a shadow-catching table, the camera. */
-function createStage(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
-
-  const scene = new THREE.Scene()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-  scene.environment = env
-  scene.environmentIntensity = 0.45
-
-  const key = new THREE.DirectionalLight('#fff3e2', 2.4)
-  key.position.set(-12, 34, 16)
-  key.castShadow = true
-  key.shadow.mapSize.set(2048, 2048)
-  Object.assign(key.shadow.camera, { left: -30, right: 30, top: 16, bottom: -16, near: 1, far: 90 })
-  key.shadow.bias = -0.0005
-  key.shadow.normalBias = 0.02
-  scene.add(key, key.target)
-  const rim = new THREE.DirectionalLight('#c9d6ff', 0.7)
-  rim.position.set(14, 12, -22)
-  scene.add(rim, new THREE.HemisphereLight('#ffffff', '#2a2420', 0.35))
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.5 }))
-  floor.position.y = -0.01
-  floor.receiveShadow = true
-  scene.add(floor)
-
-  const camera = new THREE.PerspectiveCamera(26, 2, 1, 500)
-  return {
-    renderer,
-    scene,
-    camera,
-    dispose() {
-      floor.geometry.dispose()
-      floor.material.dispose()
-      env.dispose()
-      pmrem.dispose()
-      renderer.dispose()
-    },
-  }
-}
 
 /**
  * A playable instrument in 3D. Click a string to fret a note where you click;
@@ -105,38 +52,16 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     const it = inst.current
     const c = canvas.current
     if (!st || !it || !c?.clientWidth) return
-    st.renderer.setSize(c.clientWidth, c.clientHeight, false)
-    const aspect = c.clientWidth / c.clientHeight
-    st.camera.aspect = aspect
-    st.camera.updateProjectionMatrix()
+    st.resize(c)
     const b = it.bounds
     const x0 = narrow ? m.fbEnd - 4 : b.min.x
     const x1 = b.max.x
     it.root.position.x = -(x0 + x1) / 2
     const v = view.current
     v.target.set(0, 1.2, (b.min.z + b.max.z) / 2)
-    // Pull the camera back until every corner of the box projects inside
-    // the frame (perspective makes the near edge of the body the widest).
     const half = (x1 - x0) / 2
-    const corners = []
-    for (const x of [-half, half]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) corners.push(new THREE.Vector3(x, y, z))
-    const cam = st.camera
-    const spill = (d) => {
-      cam.position.set(0, v.target.y + d * Math.sin(ELEVATION), v.target.z + d * Math.cos(ELEVATION))
-      cam.lookAt(v.target)
-      cam.updateMatrixWorld()
-      return Math.max(...corners.map((p) => {
-        const q = p.clone().project(cam)
-        return Math.max(Math.abs(q.x), Math.abs(q.y))
-      }))
-    }
-    let [lo, hi] = [5, 400]
-    for (let k = 0; k < 30; k++) {
-      const mid = (lo + hi) / 2
-      if (spill(mid) > 0.93) lo = mid
-      else hi = mid
-    }
-    v.dist = hi
+    const box = new THREE.Box3(new THREE.Vector3(-half, b.min.y, b.min.z), new THREE.Vector3(half, b.max.y, b.max.z))
+    v.dist = fitDistance(st.camera, boxCorners(box), v.target, ELEVATION)
   }
 
   // Renderer, render loop, resizing and the pointer sway: once per mount.
@@ -150,15 +75,10 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     const frame = () => {
       raf = requestAnimationFrame(frame)
       if (!visible || !inst.current) return
+      const c = canvas.current
+      if (c.width !== Math.floor(c.clientWidth * st.renderer.getPixelRatio())) fitRef.current()
       v.sway.lerp(v.aim, 0.06)
-      const az = v.sway.x * 0.08
-      const el = ELEVATION + v.sway.y * 0.06
-      st.camera.position.set(
-        v.target.x + v.dist * Math.cos(el) * Math.sin(az),
-        v.target.y + v.dist * Math.sin(el),
-        v.target.z + v.dist * Math.cos(el) * Math.cos(az),
-      )
-      st.camera.lookAt(v.target)
+      orbit(st.camera, v.target, v.dist, ELEVATION + v.sway.y * 0.06, v.sway.x * 0.08)
 
       const now = performance.now()
       vib.current.forEach((s, i) => {
@@ -181,21 +101,13 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     io.observe(canvas.current)
     const ro = new ResizeObserver(() => fitRef.current())
     ro.observe(canvas.current)
-    const move = (e) => {
-      if (still || !canvas.current) return
-      const r = canvas.current.getBoundingClientRect()
-      v.aim.set(
-        THREE.MathUtils.clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1),
-        THREE.MathUtils.clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1),
-      )
-    }
-    window.addEventListener('pointermove', move)
+    const untrack = trackPointer(canvas.current, v.aim)
 
     return () => {
       cancelAnimationFrame(raf)
       io.disconnect()
       ro.disconnect()
-      window.removeEventListener('pointermove', move)
+      untrack()
       stage.current = null
       st.dispose()
     }

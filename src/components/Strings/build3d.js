@@ -133,38 +133,31 @@ function flameTexture(m) {
 function materials(m) {
   const std = (o) => new THREE.MeshStandardMaterial(o)
   const phys = (o) => new THREE.MeshPhysicalMaterial(o)
-  const metal = (color, roughness = 0.22) => std({ color, metalness: 1, roughness })
+  const metal = (color, roughness = 0.1) => std({ color, metalness: 1, roughness })
+  // poured lacquer: a mirror-smooth clearcoat over the colour coat
+  const lacquer = (color, o = {}) => phys({ color, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.015, ...o })
   const f = m.finish
-  const finish = phys({
-    color: f.flame ? '#ffffff' : f.color,
-    roughness: f.roughness ?? 0.3,
-    metalness: f.metalness ?? 0,
-    clearcoat: f.clearcoat ?? 1,
-    clearcoatRoughness: 0.06,
-  })
+  const finish = lacquer(f.flame ? '#ffffff' : f.color, { roughness: f.roughness ?? 0.18, metalness: f.metalness ?? 0 })
   if (f.flame) finish.map = flameTexture(m)
   return {
     finish,
-    side: f.flame ? phys({ color: '#3b1a0b', roughness: 0.3, clearcoat: 1 }) : finish,
-    hw: metal(m.hardware),
-    chrome: metal('#dcdedf', 0.16),
-    fret: metal('#d8d5cd', 0.26),
-    black: std({ color: '#141414', roughness: 0.45 }),
-    gloss: phys({ color: '#0e0e0e', roughness: 0.2, clearcoat: 1 }),
-    pearl: phys({ color: '#f4efe4', roughness: 0.22, iridescence: 0.9, iridescenceIOR: 1.5, clearcoat: 0.6 }),
-    cream: phys({ color: m.binding ?? '#ece2c4', roughness: 0.35, clearcoat: 0.6 }),
-    bone: std({ color: '#eee6d0', roughness: 0.45 }),
-    board: std({ color: m.board.color, roughness: 0.78 }),
-    neck: phys({ color: m.neck, roughness: 0.32, metalness: f.metalness && m.neck === f.color ? f.metalness : 0, clearcoat: 0.8 }),
-    face: phys({ color: m.head.face, roughness: 0.28, clearcoat: 0.9 }),
-    wound: metal('#cbbfa8', 0.32),
-    plain: metal('#e6e6e4', 0.18),
-    guard: m.guard ? phys({ color: m.guard.color, roughness: 0.3, clearcoat: 0.7 }) : null,
-    guardEdge: m.guard ? std({ color: m.guard.edge, roughness: 0.5 }) : null,
-    knob:
-      m.knobs.color === '#151515'
-        ? phys({ color: '#141414', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05 })
-        : std({ color: m.knobs.color, metalness: 1, roughness: 0.25 }),
+    side: f.flame ? lacquer('#3b1a0b') : finish,
+    hw: metal(m.hardware, m.hardware === '#d9b45e' ? 0.14 : 0.08),
+    chrome: metal('#e4e6e8', 0.06),
+    fret: metal('#dedbd3', 0.12),
+    black: phys({ color: '#141414', roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.2 }),
+    gloss: lacquer('#0e0e0e'),
+    pearl: phys({ color: '#f4efe4', roughness: 0.12, iridescence: 1, iridescenceIOR: 1.45, clearcoat: 1, clearcoatRoughness: 0.03 }),
+    cream: lacquer(m.binding ?? '#ece2c4', { roughness: 0.25 }),
+    bone: phys({ color: '#eee6d0', roughness: 0.3, clearcoat: 0.6 }),
+    board: phys({ color: m.board.color, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: '#6b4a36' }),
+    neck: lacquer(m.neck, { metalness: f.metalness && m.neck === f.color ? f.metalness : 0, roughness: 0.22 }),
+    face: lacquer(m.head.face),
+    wound: metal('#cfc4ad', 0.16),
+    plain: metal('#ececea', 0.06),
+    guard: m.guard ? lacquer(m.guard.color, { roughness: 0.2, clearcoatRoughness: 0.03 }) : null,
+    guardEdge: m.guard ? phys({ color: m.guard.edge, roughness: 0.3, clearcoat: 0.6 }) : null,
+    knob: m.knobs.color === '#151515' ? lacquer('#141414', { roughness: 0.15 }) : metal(m.knobs.color, 0.1),
   }
 }
 

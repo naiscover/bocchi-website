@@ -1,4 +1,4 @@
-import { PADS } from '../Drums/DrumKit'
+import { PADS } from '../Drums/pads'
 
 // The card under the instrument: gear choice, chords or notes, and key hints.
 export default function Controls({ member, gear, chord, setGear, setChord, playRun }) {

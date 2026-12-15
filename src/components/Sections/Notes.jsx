@@ -30,7 +30,7 @@ export default function Notes() {
             Pelham Blue Les Paul Junior DC and Ryo’s Precision Bass are how Japanese gear guides identify them
             from the anime; Ryo’s cream body and mint guard follow her official figure. The body outlines are
             traced from photos and built in 3D at real size, in inches, with the neck widened a little so single
-            strings stay clickable. Nijika’s kit is drawn generically.
+            strings stay clickable. Nijika’s kit is a generic five-piece, also built in 3D.
           </p>
         </article>
       </div>
