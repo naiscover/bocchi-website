@@ -31,11 +31,44 @@ const LES_PAUL =
   'C17.55 1.9 17.35 4.1 16.3 5.15 C14.7 6.75 11.7 6.65 10.1 5.5 C8.9 4.6 8 4.05 6.7 4.3 ' +
   'C5.3 4.6 3.7 5.25 2 4.9 C.6 4.6 -.1 3.4 0 2.2 L0 1.4 Z'
 
-const JUNIOR_DC =
-  'M.5 -1.45 C-.8 -1.6 -1.9 -2.2 -2.4 -3 C-2.75 -3.6 -2.5 -4.3 -1.7 -4.5 C-.4 -4.8 1.8 -5.2 3.8 -5.2 ' +
-  'C5.4 -5.25 6.4 -4.6 7.6 -4.6 C9 -4.6 9.9 -6.35 12.4 -6.35 C15.1 -6.35 16.8 -4.3 16.8 0 ' +
-  'C16.8 4.3 15.1 6.35 12.4 6.35 C9.9 6.35 9 4.6 7.6 4.6 C6.4 4.6 5.4 5.25 3.8 5.2 ' +
-  'C1.8 5.2 -.4 4.8 -1.7 4.5 C-2.5 4.3 -2.75 3.6 -2.4 3 C-1.9 2.2 -.8 1.6 .5 1.45 Z'
+/** Mirror one half (treble side, y < 0) into a closed symmetric outline. */
+function symmetric(start, segs) {
+  const [sx, sy] = start
+  const pts = [[sx, sy], ...segs.map((c) => [c[4], c[5]])]
+  let d = `M${sx} ${sy}`
+  for (const c of segs) d += ` C${c.join(' ')}`
+  for (let k = segs.length - 1; k >= 0; k--) {
+    const [ax, ay, bx, by] = segs[k]
+    const [px, py] = pts[k]
+    d += ` C${bx} ${-by} ${ax} ${-ay} ${px} ${-py}`
+  }
+  return d + ' Z'
+}
+
+// '59 Les Paul Junior double-cut: a flat slab with two equal round horns and
+// deep U cutaways, almost no waist, widest across the lower bout.
+const JUNIOR_DC = symmetric(
+  [0, -1.48],
+  [
+    [0.85, -1.5, 1.35, -2, 1.3, -2.7],
+    [1.25, -3.3, 0.6, -3.45, -0.4, -3.5],
+    [-1.3, -3.55, -2.1, -3.6, -2.55, -3.95],
+    [-3, -4.35, -2.85, -5, -2.2, -5.2],
+    [-1.3, -5.45, 0.2, -5.45, 1.8, -5.6],
+    [3.6, -5.85, 5.5, -6.5, 7.4, -6.5],
+    [11, -6.5, 13.9, -3.6, 13.9, 0],
+  ],
+)
+
+// Fender Precision Bass, real size: the long bass-side horn reaches the
+// 12th fret, the short treble horn stops level with the neck pocket.
+const P_BASS =
+  'M0 -1.6 C.7 -1.6 1.35 -1.95 1.3 -2.5 C1.25 -3.1 .5 -3.35 -.15 -3.55 C-.6 -3.7 -.75 -4.15 -.45 -4.45 ' +
+  'C-.1 -4.75 .6 -4.8 1.3 -4.85 C2.6 -4.95 3.8 -4.75 5 -4.6 C6.6 -4.45 8 -5.4 10 -5.95 ' +
+  'C12.3 -6.55 14.6 -6.3 16 -5.2 C17.4 -4.1 17.95 -2.2 17.95 0 ' +
+  'C17.95 2.3 17.3 4.4 15.8 5.5 C14.2 6.65 11.6 6.75 9.7 6.2 C8 5.7 7.1 5.1 5.6 5.25 ' +
+  'C4.2 5.4 2.9 5.9 1.4 5.85 C-.2 5.8 -1.9 5.4 -2.6 4.75 C-3.1 4.3 -3.05 3.6 -2.55 3.35 ' +
+  'C-1.8 2.95 -.6 2.75 .3 2.45 C1.1 2.15 1.1 1.6 0 1.6 Z'
 
 // Offset double-cut: bass horn (bottom) reaches further than the treble horn.
 const DOUBLE_CUT =
@@ -54,6 +87,12 @@ const GIBSON_HEAD =
 const INLINE_HEAD =
   'M.05 -.98 L-5.6 -1.15 C-6.6 -1.2 -7.4 -.85 -7.4 -.1 C-7.4 .6 -6.9 1 -6.2 1.05 ' +
   'C-5.2 1.1 -4.5 .95 -3.9 1.3 C-3.3 1.65 -2.6 1.75 -1.9 1.55 C-1.3 1.4 -.9 .98 -.5 .98 L.05 .98 Z'
+
+// Fender bass: straight bass edge carrying the four keys, the treble edge
+// pinches in after the nut and sweeps out into the big rounded tip.
+const FENDER_BASS_HEAD =
+  'M.05 -.82 C-.7 -.82 -1.4 -.8 -2.2 -.85 C-3.6 -.95 -4.9 -1.6 -6 -2.25 C-6.9 -2.75 -8.1 -2.8 -8.6 -2 ' +
+  'C-9 -1.35 -8.85 -.2 -8.45 .5 C-8.15 1 -7.6 1.12 -6.9 1.1 L.05 .82 Z'
 
 const gibsonPosts = (i) => {
   const bass = i < 3
@@ -130,9 +169,9 @@ export const MODELS = {
     fbNut: 2.15,
     fbWide: 2.85,
     fbEnd: 18.05,
-    bodyX: 17.9,
+    bodyX: 17.2,
     body: JUNIOR_DC,
-    view: [-7.9, -6.95, 43, 13.9],
+    view: [-7.9, -6.95, 39.9, 13.9],
     head: { path: GIBSON_HEAD, posts: gibsonPosts, tuner: 'tulip' },
     board: { color: '#3a2318', inlay: 'dot' },
     finish: 'pelham',
@@ -140,11 +179,12 @@ export const MODELS = {
     pickups: [{ type: 'p90', x: 23.15, cover: 'dogear' }],
     bridge: { type: 'wrap', x: 25.05 },
     tail: 25.05,
-    knobs: { style: 'tophat-black', at: [[29.1, -3.4], [30.8, -2.55]] },
+    knobs: { style: 'tophat-black', at: [[26.5, -4.1], [28.15, -3.3]] },
     pickguard: {
-      color: '#151312',
+      color: '#201e1c',
       edge: '#e4ded0',
-      path: 'M18.6 -1.62 C20.3 -1.66 22.4 -1.66 24.05 -1.78 C24.65 -2.4 24.4 -3.5 23.3 -3.95 C21.8 -4.5 19.6 -4.25 18.7 -3.55 C18.1 -3.05 18.1 -2.1 18.6 -1.62 Z',
+      bevel: 0.16,
+      path: 'M19.3 -1.62 L24.1 -1.62 C24.6 -2.25 24.35 -3.1 23.45 -3.45 C22.4 -3.85 20.9 -3.85 20.05 -3.5 C19.35 -3.2 19.05 -2.3 19.3 -1.62 Z',
     },
   },
 
@@ -157,25 +197,28 @@ export const MODELS = {
     fbNut: 2,
     fbWide: 3.05,
     fbEnd: 23.5,
-    bodyX: 20.6,
-    body: DOUBLE_CUT,
-    bodyScale: [1.15, 1.07],
-    view: [-9.4, -7.4, 48.6, 14.8],
-    head: { path: INLINE_HEAD, scale: 1.25, posts: (i) => ({ x: -1.9 - (3 - i) * 1.55, y: 0.62, side: 1 }), tuner: 'bass', reach: 1.35 },
+    bodyX: 19.8,
+    body: P_BASS,
+    view: [-9.3, -7.3, 47.8, 14.6],
+    head: { path: FENDER_BASS_HEAD, posts: (i) => ({ x: -1.9 - (3 - i) * 1.55, y: 0.42, side: 1 }), tuner: 'bass', reach: 1.25 },
     board: { color: '#3a2318', inlay: 'dot' },
     finish: 'white',
     hardware: '#cfd0cc',
     pickups: [{ type: 'psplit', x: 28.1 }],
     bridge: { type: 'bass', x: 34 },
     tail: 35.1,
-    knobs: { style: 'fender', at: [[35.7, -3.75], [37.05, -2.75]], plate: true },
+    knobs: { style: 'fender', at: [[33.5, -4.45], [35.25, -3.5]], plate: true },
     pickguard: {
       color: '#5a2417',
       edge: '#2a120c',
       tort: true,
+      // one piece: hugs both horns, wraps the pickup, ends just past it
       path:
-        'M20.5 -1.6 C20.2 -3 20.6 -4.3 21.9 -4.55 C23.7 -4.95 26.5 -5 28.6 -4.4 C30.3 -3.8 31 -2.6 30.6 -1.4 ' +
-        'L30.2 1 C30.4 2.4 29.6 3.6 28 3.9 C26.6 4.2 25 4 23.9 3.4 C23.2 3 22.4 2 21.2 1.8 L20.5 1.6 Z',
+        'M20.1 -1.6 C20.75 -1.65 21.35 -2 21.35 -2.5 C21.3 -3.05 20.7 -3.4 20.05 -3.6 C19.55 -3.75 19.4 -4.05 19.6 -4.25 ' +
+        'C19.9 -4.5 20.5 -4.55 21.15 -4.58 C22.4 -4.68 23.6 -4.45 24.8 -4.3 C26.2 -4.15 27.3 -4.6 28.4 -4.95 ' +
+        'C29.4 -5.2 30.1 -4.6 30 -3.6 C29.9 -2.3 29.6 -.9 29.9 .6 C30.2 2.1 30.7 3.4 30 4.4 C29.3 5.3 27.8 5.5 26.8 5.1 ' +
+        'C25.9 4.85 25.9 4.85 25 4.95 C23.7 5.1 22.4 5.6 21.1 5.55 C19.7 5.5 18.2 5.1 17.55 4.6 ' +
+        'C17.15 4.25 17.2 3.75 17.6 3.6 C18.3 3.3 19.3 3.05 20.2 2.75 C21.1 2.45 21.2 1.6 20.1 1.6 Z',
     },
   },
 }

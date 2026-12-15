@@ -139,19 +139,26 @@ export function Knobs({ m }) {
   const { style, at, plate } = m.knobs
   return (
     <g>
-      {plate && (
-        <rect
-          x={at[0][0] - 0.75}
-          y={at[0][1] - 0.6}
-          width={at[1][0] - at[0][0] + 1.5}
-          height={at[1][1] - at[0][1] + 1.2}
-          rx={0.55}
-          transform={`rotate(-36 ${(at[0][0] + at[1][0]) / 2} ${(at[0][1] + at[1][1]) / 2})`}
-          fill={m.hardware}
-          stroke={INK}
-          strokeWidth={S}
-        />
-      )}
+      {plate &&
+        (() => {
+          // a long chrome plate lying along the line through the knobs
+          const [[ax, ay], [bx, by]] = at
+          const len = Math.hypot(bx - ax, by - ay)
+          const deg = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI
+          return (
+            <rect
+              x={ax - 0.85}
+              y={ay - 0.6}
+              width={len + 1.7}
+              height={1.2}
+              rx={0.6}
+              transform={`rotate(${deg} ${ax} ${ay})`}
+              fill={m.hardware}
+              stroke={INK}
+              strokeWidth={S}
+            />
+          )
+        })()}
       {at.map(([x, y], i) => (
         <g key={i}>
           <circle cx={x} cy={y} r={0.42} fill={style === 'tophat' ? '#151515' : style === 'tophat-black' ? '#151515' : style === 'fender' ? '#1a1a1a' : m.hardware} stroke={INK} strokeWidth={S} />

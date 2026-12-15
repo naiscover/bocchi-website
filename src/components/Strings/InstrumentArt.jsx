@@ -123,7 +123,7 @@ function Pickguard({ m }) {
   if (!g) return null
   return (
     <g>
-      <path d={g.path} fill={g.color} stroke={g.edge} strokeWidth={0.07} />
+      <path d={g.path} fill={g.color} stroke={g.edge} strokeWidth={g.bevel ?? 0.07} strokeLinejoin="round" />
       {g.tort && <path d={g.path} fill="url(#tort)" opacity=".8" />}
       <path d={g.path} fill="none" stroke={INK} strokeWidth={0.035} />
     </g>
@@ -135,12 +135,13 @@ export default function InstrumentArt({ id, m }) {
     <g className="art">
       <defs>
         <Finish id={`${id}-fin`} m={m} />
-        <pattern id="tort" width="2.2" height="1.3" patternUnits="userSpaceOnUse" patternTransform="rotate(-20)">
-          <rect width="2.2" height="1.3" fill="#5e2414" />
-          <ellipse cx=".5" cy=".35" rx=".45" ry=".18" fill="#1f0a04" />
-          <ellipse cx="1.5" cy=".9" rx=".55" ry=".22" fill="#8c3d19" />
-          <ellipse cx="1.7" cy=".25" rx=".25" ry=".1" fill="#2a0e06" />
-          <ellipse cx=".7" cy="1.05" rx=".3" ry=".12" fill="#a24c20" />
+        <pattern id="tort" width="1.6" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+          <rect width="1.6" height="1.1" fill="#6a2a14" />
+          <ellipse cx=".35" cy=".25" rx=".32" ry=".09" fill="#2a0d05" opacity=".85" />
+          <ellipse cx="1.15" cy=".7" rx=".38" ry=".12" fill="#1c0803" opacity=".7" />
+          <ellipse cx="1.3" cy=".2" rx=".16" ry=".06" fill="#3a1407" />
+          <ellipse cx=".55" cy=".85" rx=".22" ry=".07" fill="#97461d" opacity=".8" />
+          <ellipse cx=".9" cy=".45" rx=".12" ry=".05" fill="#b0592a" opacity=".6" />
         </pattern>
       </defs>
       <Body id={id} m={m} />
