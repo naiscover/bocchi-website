@@ -27,9 +27,10 @@ export default function Notes() {
           <h3>gear sources</h3>
           <p>
             Hitori’s Les Paul Custom and Yamaha PACIFICA611 come from Yamaha’s collaboration pages. Kita’s
-            Pelham Blue Les Paul Junior DC and Ryo’s white Precision Bass are how Japanese gear guides identify
-            them from the anime. Each one is drawn here at real proportions, in inches, with the neck widened a
-            little so single strings stay clickable. Nijika’s kit is drawn generically.
+            Pelham Blue Les Paul Junior DC and Ryo’s Precision Bass are how Japanese gear guides identify them
+            from the anime; Ryo’s cream body and mint guard follow her official figure. The body outlines are
+            traced from photos and built in 3D at real size, in inches, with the neck widened a little so single
+            strings stay clickable. Nijika’s kit is drawn generically.
           </p>
         </article>
       </div>

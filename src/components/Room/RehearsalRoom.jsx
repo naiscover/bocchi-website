@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { MEMBERS } from '../../data/band'
 import { audio } from '../../audio/engine'
-import StringInstrument from '../Strings/StringInstrument'
 import DrumKit, { PADS } from '../Drums/DrumKit'
 import Gag from './Gag'
 import Groove from './Groove'
 import Controls from './Controls'
 import { popSfx } from './sfx'
 import './room.css'
+
+// three.js is heavy: load the 3D instruments after the page is up.
+const StringInstrument = lazy(() => import('../Strings/StringInstrument'))
 
 export default function RehearsalRoom() {
   const [active, setActive] = useState(0)
@@ -32,16 +34,24 @@ export default function RehearsalRoom() {
       const rx = gsap.quickTo(stage.current, 'rotationX', { duration: 0.8, ease: 'power3' })
       const ry = gsap.quickTo(stage.current, 'rotationY', { duration: 0.8, ease: 'power3' })
       const move = (e) => {
+        if (!tilted.current) return // string instruments tilt their own 3D camera
         const b = root.current.getBoundingClientRect()
         ry(((e.clientX - b.left) / b.width - 0.5) * 6)
         rx(18 - ((e.clientY - b.top) / b.height - 0.5) * 6)
       }
-      gsap.set(stage.current, { rotationX: 18, transformPerspective: 1400 })
+      gsap.set(stage.current, { rotationX: tilted.current ? 18 : 0, transformPerspective: 1400 })
       root.current.addEventListener('pointermove', move)
       return () => root.current?.removeEventListener('pointermove', move)
     },
     { scope: root },
   )
+
+  // Only the flat drum kit leans the table; the 3D instruments sit level.
+  const tilted = useRef(member.kind === 'drums')
+  useEffect(() => {
+    tilted.current = member.kind === 'drums'
+    gsap.to(stage.current, { rotationX: tilted.current ? 18 : 0, rotationY: 0, duration: 0.6, ease: 'power3' })
+  }, [member.kind])
 
   // Each instrument is set down on the table when you switch.
   useGSAP(
@@ -142,7 +152,9 @@ export default function RehearsalRoom() {
           {member.kind === 'drums' ? (
             <DrumKit ref={inst} onNote={onNote} />
           ) : (
-            <StringInstrument key={member.id} ref={inst} member={member} gear={gear} chord={chord} onNote={onNote} />
+            <Suspense fallback={<div className="instrument instrument-loading" />}>
+              <StringInstrument key={member.id} ref={inst} member={member} gear={gear} chord={chord} onNote={onNote} />
+            </Suspense>
           )}
         </div>
         <div className="sfx-layer" ref={layer} aria-hidden="true" />

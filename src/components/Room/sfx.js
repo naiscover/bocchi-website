@@ -16,18 +16,20 @@ const WORDS = {
 
 let last = 0
 
-export function popSfx(layer, { el, x, y, velocity = 0.8, kind, color }) {
-  if (!layer || !el) return
+export function popSfx(layer, { el, x, y, screen, velocity = 0.8, kind, color }) {
+  if (!layer || (!el && !screen)) return
   const now = performance.now()
   if (now - last < (kind === 'kita' ? 25 : 70)) return
   last = now
   const words = WORDS[kind] ?? ['!']
   const word = words[Math.floor(Math.random() * words.length)]
-  const ctm = el.getScreenCTM()
-  const pt = el.createSVGPoint()
-  pt.x = x
-  pt.y = y
-  const p = pt.matrixTransform(ctm)
+  let p = screen
+  if (!p) {
+    const pt = el.createSVGPoint()
+    pt.x = x
+    pt.y = y
+    p = pt.matrixTransform(el.getScreenCTM())
+  }
   const box = layer.getBoundingClientRect()
   const span = document.createElement('span')
   span.className = `sfx sfx-${kind}`

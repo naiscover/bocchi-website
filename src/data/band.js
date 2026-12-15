@@ -89,7 +89,7 @@ export const MEMBERS = [
       {
         id: 'bass',
         label: 'Precision Bass',
-        note: 'A white Fender Precision Bass: split-coil pickup, tortoiseshell guard, four strings in E–A–D–G.',
+        note: 'A cream Fender Precision Bass with a mint guard: split-coil pickup, four strings in E–A–D–G.',
         body: 'pbass',
       },
     ],

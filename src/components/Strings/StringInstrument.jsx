@@ -1,33 +1,88 @@
 import { useEffect, useImperativeHandle, useRef, useSyncExternalStore } from 'react'
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mute, pluck, prerender } from '../../audio/strings'
-import InstrumentArt from './InstrumentArt'
+import { buildInstrument } from './build3d'
 import { MODELS, fingerX, fretAt, fretX, spreadAt, stringY } from './models'
 
-// On phones, zoom in on the upper frets and the body so strings are thumb-sized.
+// On phones, frame the upper frets and the body so strings are thumb-sized.
 const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 700px)') : null
 const subscribe = (fn) => {
   narrowQuery?.addEventListener('change', fn)
   return () => narrowQuery?.removeEventListener('change', fn)
 }
 const useNarrow = () => useSyncExternalStore(subscribe, () => !!narrowQuery?.matches, () => false)
+const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// String thickness in inches, exaggerated so they read on screen.
-const GAUGE = { 6: [0.085, 0.074, 0.064, 0.052, 0.042, 0.034], 4: [0.12, 0.105, 0.09, 0.076] }
+const ELEVATION = THREE.MathUtils.degToRad(57)
+
+function cssColor(c) {
+  const v = c.startsWith('var(') ? getComputedStyle(document.documentElement).getPropertyValue(c.slice(4, -1)).trim() : c
+  return v || '#ff6fae'
+}
+
+/** The WebGL room: renderer, lights, a shadow-catching table, the camera. */
+function createStage(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+
+  const scene = new THREE.Scene()
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environment = env
+  scene.environmentIntensity = 0.45
+
+  const key = new THREE.DirectionalLight('#fff3e2', 2.4)
+  key.position.set(-12, 34, 16)
+  key.castShadow = true
+  key.shadow.mapSize.set(2048, 2048)
+  Object.assign(key.shadow.camera, { left: -30, right: 30, top: 16, bottom: -16, near: 1, far: 90 })
+  key.shadow.bias = -0.0005
+  key.shadow.normalBias = 0.02
+  scene.add(key, key.target)
+  const rim = new THREE.DirectionalLight('#c9d6ff', 0.7)
+  rim.position.set(14, 12, -22)
+  scene.add(rim, new THREE.HemisphereLight('#ffffff', '#2a2420', 0.35))
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.5 }))
+  floor.position.y = -0.01
+  floor.receiveShadow = true
+  scene.add(floor)
+
+  const camera = new THREE.PerspectiveCamera(26, 2, 1, 500)
+  return {
+    renderer,
+    scene,
+    camera,
+    dispose() {
+      floor.geometry.dispose()
+      floor.material.dispose()
+      env.dispose()
+      pmrem.dispose()
+      renderer.dispose()
+    },
+  }
+}
 
 /**
- * A playable instrument. Click a string to fret a note where you click;
+ * A playable instrument in 3D. Click a string to fret a note where you click;
  * drag across the strings over the body to strum the held chord.
  */
 export default function StringInstrument({ ref, member, gear, chord, onNote }) {
   const m = MODELS[gear.body]
-  const svg = useRef(null)
-  const paths = useRef([])
+  const canvas = useRef(null)
+  const stage = useRef(null) // createStage() result
+  const inst = useRef(null) // buildInstrument() result
+  const view = useRef({ dist: 60, target: new THREE.Vector3(), sway: new THREE.Vector2(), aim: new THREE.Vector2() })
   const vib = useRef([]) // { amp, from, t }
   const drag = useRef(null)
-  const raf = useRef(0)
+  const ray = useRef(new THREE.Raycaster())
+  const fitRef = useRef(null)
   const narrow = useNarrow()
   const { tuning, tone } = member
-  const gauge = GAUGE[tuning.length]
   const bridge = m.bridge.x
   const strumFrom = m.fbEnd + 0.2
   const sy = (i, x) => stringY(m, i, x)
@@ -44,38 +99,158 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     return () => clearTimeout(id)
   }, [tuning, tone])
 
-  const rest = (i) => `M0 ${sy(i, 0)} L${bridge} ${sy(i, bridge)}`
+  // Frame the instrument: the whole thing, or the business end on phones.
+  fitRef.current = () => {
+    const st = stage.current
+    const it = inst.current
+    const c = canvas.current
+    if (!st || !it || !c?.clientWidth) return
+    st.renderer.setSize(c.clientWidth, c.clientHeight, false)
+    const aspect = c.clientWidth / c.clientHeight
+    st.camera.aspect = aspect
+    st.camera.updateProjectionMatrix()
+    const b = it.bounds
+    const x0 = narrow ? m.fbEnd - 4 : b.min.x
+    const x1 = b.max.x
+    it.root.position.x = -(x0 + x1) / 2
+    const v = view.current
+    v.target.set(0, 1.2, (b.min.z + b.max.z) / 2)
+    // Pull the camera back until every corner of the box projects inside
+    // the frame (perspective makes the near edge of the body the widest).
+    const half = (x1 - x0) / 2
+    const corners = []
+    for (const x of [-half, half]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) corners.push(new THREE.Vector3(x, y, z))
+    const cam = st.camera
+    const spill = (d) => {
+      cam.position.set(0, v.target.y + d * Math.sin(ELEVATION), v.target.z + d * Math.cos(ELEVATION))
+      cam.lookAt(v.target)
+      cam.updateMatrixWorld()
+      return Math.max(...corners.map((p) => {
+        const q = p.clone().project(cam)
+        return Math.max(Math.abs(q.x), Math.abs(q.y))
+      }))
+    }
+    let [lo, hi] = [5, 400]
+    for (let k = 0; k < 30; k++) {
+      const mid = (lo + hi) / 2
+      if (spill(mid) > 0.93) lo = mid
+      else hi = mid
+    }
+    v.dist = hi
+  }
 
-  function animate() {
-    let live = false
-    const now = performance.now()
-    vib.current.forEach((v, i) => {
-      const p = paths.current[i]
-      if (!v || !p) return
-      const age = (now - v.t) / 1000
-      const amp = v.amp * Math.exp(-age * 5)
-      if (amp < 0.004) {
-        p.setAttribute('d', rest(i))
-        vib.current[i] = null
-        return
-      }
-      live = true
-      const wob = amp * Math.sin(age * 95 + i)
-      const mid = (v.from + bridge) / 2
-      p.setAttribute('d', `M0 ${sy(i, 0)} L${v.from} ${sy(i, v.from)} Q${mid} ${sy(i, mid) + wob * 2} ${bridge} ${sy(i, bridge)}`)
-    })
-    raf.current = live ? requestAnimationFrame(animate) : 0
+  // Renderer, render loop, resizing and the pointer sway: once per mount.
+  useEffect(() => {
+    const st = createStage(canvas.current)
+    stage.current = st
+    const v = view.current
+    let visible = true
+    let raf = 0
+
+    const frame = () => {
+      raf = requestAnimationFrame(frame)
+      if (!visible || !inst.current) return
+      v.sway.lerp(v.aim, 0.06)
+      const az = v.sway.x * 0.08
+      const el = ELEVATION + v.sway.y * 0.06
+      st.camera.position.set(
+        v.target.x + v.dist * Math.cos(el) * Math.sin(az),
+        v.target.y + v.dist * Math.sin(el),
+        v.target.z + v.dist * Math.cos(el) * Math.cos(az),
+      )
+      st.camera.lookAt(v.target)
+
+      const now = performance.now()
+      vib.current.forEach((s, i) => {
+        if (!s) return
+        const str = inst.current.strings[i]
+        const age = (now - s.t) / 1000
+        const amp = s.amp * Math.exp(-age * 5)
+        if (amp < 0.003) {
+          str.set()
+          vib.current[i] = null
+          return
+        }
+        str.set(s.from, amp * Math.sin(age * 95 + i))
+      })
+      st.renderer.render(st.scene, st.camera)
+    }
+    raf = requestAnimationFrame(frame)
+
+    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting))
+    io.observe(canvas.current)
+    const ro = new ResizeObserver(() => fitRef.current())
+    ro.observe(canvas.current)
+    const move = (e) => {
+      if (still || !canvas.current) return
+      const r = canvas.current.getBoundingClientRect()
+      v.aim.set(
+        THREE.MathUtils.clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1),
+        THREE.MathUtils.clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1),
+      )
+    }
+    window.addEventListener('pointermove', move)
+
+    return () => {
+      cancelAnimationFrame(raf)
+      io.disconnect()
+      ro.disconnect()
+      window.removeEventListener('pointermove', move)
+      stage.current = null
+      st.dispose()
+    }
+  }, [])
+
+  // (Re)build the instrument when the gear changes.
+  useEffect(() => {
+    const st = stage.current
+    if (!st) return
+    const it = buildInstrument(m, cssColor(member.color))
+    st.scene.add(it.root)
+    inst.current = it
+    vib.current = []
+    fitRef.current()
+    return () => {
+      st.scene.remove(it.root)
+      it.dispose()
+      if (inst.current === it) inst.current = null
+    }
+  }, [m, member.color])
+
+  useEffect(() => fitRef.current(), [narrow])
+
+  useEffect(() => {
+    inst.current?.setChord(chord?.frets, (f) => fingerX(m, f))
+  }, [chord, m])
+
+  function toScreen(x, y) {
+    const it = inst.current
+    const p = new THREE.Vector3(x + it.root.position.x, it.heights.string(x), y).project(stage.current.camera)
+    const r = canvas.current.getBoundingClientRect()
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
+  }
+
+  function toModel(e) {
+    const st = stage.current
+    const it = inst.current
+    if (!st || !it) return null
+    const r = canvas.current.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+    ray.current.setFromCamera(ndc, st.camera)
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -it.heights.string(m.scale * 0.6))
+    const hit = ray.current.ray.intersectPlane(plane, new THREE.Vector3())
+    return hit && { x: hit.x - it.root.position.x, y: hit.z }
   }
 
   function play(i, fret, velocity = 0.8, delay = 0) {
     if (fret < 0) return
     pluck({ id: `${member.id}-${i}`, midi: tuning[i] + fret, tone, velocity, delay })
     setTimeout(() => {
+      if (!inst.current) return
       const from = fret === 0 ? 0 : fretX(m, fret)
-      vib.current[i] = { amp: 0.07 + velocity * 0.12, from, t: performance.now() }
-      if (!raf.current) raf.current = requestAnimationFrame(animate)
+      vib.current[i] = { amp: 0.05 + velocity * 0.1, from, t: performance.now() }
       const x = fret === 0 ? (strumFrom + bridge) / 2 : fingerX(m, fret)
-      onNote?.({ string: i, fret, velocity, el: svg.current, x, y: sy(i, x) })
+      onNote?.({ string: i, fret, velocity, screen: toScreen(x, sy(i, x)) })
     }, delay * 1000)
   }
 
@@ -91,14 +266,6 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
   }
 
   useImperativeHandle(ref, () => ({ strum, play }))
-  useEffect(() => () => cancelAnimationFrame(raf.current), [])
-
-  function toSvg(e) {
-    const pt = svg.current.createSVGPoint()
-    pt.x = e.clientX
-    pt.y = e.clientY
-    return pt.matrixTransform(svg.current.getScreenCTM().inverse())
-  }
 
   // Nearest string at this x, if the pointer is close enough to it.
   function nearest(x, y) {
@@ -118,8 +285,9 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
   const fretFor = (i, x, zone) => (zone === 'body' ? (chord ? chord.frets[i] : 0) : fretAt(m, x))
 
   function onDown(e) {
-    svg.current.setPointerCapture(e.pointerId)
-    const p = toSvg(e)
+    const p = toModel(e)
+    if (!p) return
+    canvas.current.setPointerCapture(e.pointerId)
     const zone = p.x >= strumFrom ? 'body' : 'neck'
     drag.current = { y: p.y, t: performance.now(), zone }
     const i = nearest(p.x, p.y)
@@ -129,7 +297,8 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
   function onMove(e) {
     const d = drag.current
     if (!d) return
-    const p = toSvg(e)
+    const p = toModel(e)
+    if (!p) return
     const now = performance.now()
     const speed = Math.abs(p.y - d.y) / Math.max(1, now - d.t)
     const velocity = Math.min(1, 0.45 + speed * 18)
@@ -146,15 +315,10 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
     drag.current = null
   }
 
-  const [vx, vy, vw, vh] = m.view
-  const viewBox = narrow ? `${m.fbEnd - 5} ${vy + 0.6} ${vx + vw - m.fbEnd + 5} ${vh - 1.2}` : m.view.join(' ')
-  const half = spreadAt(m, bridge) / 2 + 0.55
-
   return (
-    <svg
-      ref={svg}
+    <canvas
+      ref={canvas}
       className="instrument"
-      viewBox={viewBox}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -165,42 +329,6 @@ export default function StringInstrument({ ref, member, gear, chord, onNote }) {
       }}
       role="img"
       aria-label={`${gear.label}. Click a string to play a note, drag across the strings over the body to strum.`}
-    >
-      <InstrumentArt id={gear.id} m={m} />
-      <rect x={strumFrom} y={-half} width={bridge - strumFrom - 0.3} height={half * 2} rx={0.2} className="strum-zone" />
-      {/* string ends: nut to tuner post, bridge to tailpiece */}
-      {tuning.map((_, i) => {
-        const post = m.head.posts(i)
-        return (
-          <g key={i} className="string-end" strokeWidth={gauge[i] * 0.8}>
-            <line x1={0} y1={sy(i, 0)} x2={post.x} y2={post.y} />
-            {m.tail > bridge && <line x1={bridge} y1={sy(i, bridge)} x2={m.tail} y2={sy(i, bridge) * 0.98} />}
-          </g>
-        )
-      })}
-      {tuning.map((_, i) => (
-        <path
-          key={i}
-          ref={(el) => {
-            paths.current[i] = el
-          }}
-          d={rest(i)}
-          className="string"
-          strokeWidth={gauge[i]}
-        />
-      ))}
-      {chord &&
-        chord.frets.map((f, i) =>
-          f > 0 ? <circle key={`${chord.name}-${i}`} className="finger" cx={fingerX(m, f)} cy={sy(i, fingerX(m, f))} r={0.2} /> : null,
-        )}
-      {chord &&
-        chord.frets.map((f, i) =>
-          f < 0 ? (
-            <text key={`x${i}`} className="muted-mark" x={-0.55} y={sy(i, 0) + 0.14}>
-              ×
-            </text>
-          ) : null,
-        )}
-    </svg>
+    />
   )
 }
