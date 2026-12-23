@@ -7,6 +7,7 @@ import { PADS } from '../Drums/pads'
 import Gag from './Gag'
 import Groove from './Groove'
 import Controls from './Controls'
+import Volume from './Volume'
 import { popSfx } from './sfx'
 import './room.css'
 
@@ -123,6 +124,8 @@ export default function RehearsalRoom() {
           </button>
         ))}
       </div>
+
+      <Volume />
 
       <div className="room-table" role="tabpanel" aria-label={`${member.name}, ${member.role}`}>
         <div className="stage" ref={stage}>

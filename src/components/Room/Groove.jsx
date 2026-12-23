@@ -41,7 +41,15 @@ export default function Groove() {
       </label>
       <label className="groove-field">
         <span>{bpm} bpm</span>
-        <input type="range" min="80" max="200" step="2" value={bpm} onChange={(e) => setBpm(+e.target.value)} />
+        <input
+          type="range"
+          min="80"
+          max="200"
+          step="2"
+          value={bpm}
+          onChange={(e) => setBpm(+e.target.value)}
+          onPointerUp={(e) => e.currentTarget.blur()}
+        />
       </label>
     </div>
   )

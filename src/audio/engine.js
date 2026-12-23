@@ -3,6 +3,37 @@
 
 let ctx = null
 let chains = null
+let out = null
+
+// The slider runs 0–1; squaring it makes the steps sound even. 0.5 is about
+// 12 dB under full, a safe level for a first click on headphones.
+const KEY = 'kessoku-volume'
+const DEFAULT_VOLUME = 0.5
+const toGain = (v) => 0.9 * v * v
+
+function savedVolume() {
+  try {
+    const raw = localStorage.getItem(KEY)
+    const v = raw === null ? NaN : Number(raw)
+    return v >= 0 && v <= 1 ? v : DEFAULT_VOLUME
+  } catch {
+    return DEFAULT_VOLUME // storage blocked
+  }
+}
+
+let volume = savedVolume()
+export const getVolume = () => volume
+
+export function setVolume(v) {
+  volume = v
+  // Glide, so dragging the slider doesn't crackle.
+  out?.gain.setTargetAtTime(toGain(v), ctx.currentTime, 0.015)
+  try {
+    localStorage.setItem(KEY, String(v))
+  } catch {
+    // storage blocked: the level still applies to this visit
+  }
+}
 
 export const midiToHz = (m) => 440 * 2 ** ((m - 69) / 12)
 
@@ -30,8 +61,8 @@ function build(ac) {
   const master = ac.createDynamicsCompressor()
   master.threshold.value = -14
   master.ratio.value = 4
-  const out = ac.createGain()
-  out.gain.value = 0.9
+  out = ac.createGain()
+  out.gain.value = toGain(volume)
   master.connect(out).connect(ac.destination)
 
   // A small room, shared by everything through a send.
